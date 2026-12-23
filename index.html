@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<title>Carte culture Paris</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+  crossorigin=""/>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  #map { position: absolute; inset: 0; background: #e9e4d8; }
+  .filters { position: absolute; top: 10px; left: 50px; right: 10px; z-index: 1000; display: flex; flex-wrap: wrap; gap: 6px; }
+  .filters button { padding: 5px 10px; border-radius: 16px; border: 1px solid rgba(0,0,0,0.1); background: rgba(255,255,255,0.95); font-size: 0.75rem; font-weight: 500; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,0.12); display: inline-flex; align-items: center; gap: 5px; color: #1a1a1a; }
+  .filters button.active { background: #1a1a1a; color: #fff; border-color: #1a1a1a; }
+  .filters .fdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
+  .leaflet-popup-content-wrapper { border-radius: 8px; }
+  .leaflet-popup-content { font-size: 0.9rem; line-height: 1.45; margin: 12px 14px; }
+  .pop-cat { display: inline-block; font-size: 0.68rem; padding: 2px 8px; border-radius: 10px; color: #fff; margin-bottom: 6px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+  .pop-name { display: block; font-weight: 700; font-size: 1rem; margin-bottom: 4px; color: #1a1a1a; }
+  .pop-addr { display: block; color: #666; margin-bottom: 6px; font-size: 0.85rem; }
+  a.pop-link { display: inline-block; color: #0b5aa8; text-decoration: none; font-size: 0.85rem; word-break: break-all; }
+  .legend { background: rgba(255,255,255,0.96); padding: 8px 10px; border-radius: 6px; font-size: 0.75rem; box-shadow: 0 1px 4px rgba(0,0,0,0.2); line-height: 1.55; }
+  .legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .custom-pin { background: transparent !important; border: none !important; }
+  .custom-pin .pin-dot { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
+  .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 0.9rem; color: #666; z-index: 500; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="filters" id="filters"></div>
+<div class="loading" id="loading">Chargement de la carte…</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+  crossorigin=""></script>
+<script>
+const categories = {
+  musee:     { label: "Musée",                    color: "#b22234" },
+  fondation: { label: "Fondation / centre d'art", color: "#1f6feb" },
+  cinema:    { label: "Cinéma",                    color: "#e9a23b" }
+};
+
+function makeIcon(color) {
+  return L.divIcon({
+    className: 'custom-pin',
+    html: '<div class="pin-dot" style="background:' + color + '"></div>',
+    iconSize: [16, 16], iconAnchor: [8, 8], popupAnchor: [0, -10]
+  });
+}
+
+const map = L.map('map', { center: [48.86, 2.34], zoom: 12, minZoom: 10, maxZoom: 19 });
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  attribution: '&copy; OpenStreetMap &copy; CARTO',
+  subdomains: 'abcd', maxZoom: 19, detectRetina: true
+}).addTo(map);
+
+// Chargement des données depuis places.json (hébergé à côté de ce fichier)
+fetch('places.json')
+  .then(r => r.json())
+  .then(places => {
+    document.getElementById('loading').remove();
+    const markers = [];
+    const bounds = [];
+    places.forEach(p => {
+      const c = categories[p.cat] || categories.musee;
+      const popup = '<span class="pop-cat" style="background:' + c.color + '">' + c.label + '</span>'
+        + '<span class="pop-name">' + p.name + '</span>'
+        + '<span class="pop-addr">' + p.addr + '</span>'
+        + '<a class="pop-link" href="' + p.url + '" target="_blank" rel="noopener">Site officiel ↗</a>';
+      const m = L.marker([p.lat, p.lng], { icon: makeIcon(c.color) }).bindPopup(popup);
+      m.addTo(map);
+      markers.push({ m, cat: p.cat });
+      bounds.push([p.lat, p.lng]);
+    });
+    map.fitBounds(bounds, { padding: [30, 30] });
+
+    const legend = L.control({ position: 'bottomright' });
+    legend.onAdd = () => {
+      const d = L.DomUtil.create('div', 'legend');
+      d.innerHTML = Object.values(categories).map(c =>
+        '<span class="dot" style="background:' + c.color + '"></span>' + c.label
+      ).join('<br>');
+      return d;
+    };
+    legend.addTo(map);
+
+    const active = new Set(Object.keys(categories));
+    const fil = document.getElementById('filters');
+    Object.entries(categories).forEach(([k, c]) => {
+      const n = places.filter(p => p.cat === k).length;
+      const b = document.createElement('button');
+      b.className = 'active';
+      b.dataset.cat = k;
+      b.innerHTML = '<span class="fdot" style="background:' + c.color + '"></span>' + c.label + ' (' + n + ')';
+      b.onclick = () => {
+        if (active.has(k)) active.delete(k); else active.add(k);
+        markers.forEach(({ m, cat }) => active.has(cat) ? (map.hasLayer(m) || m.addTo(map)) : (map.hasLayer(m) && map.removeLayer(m)));
+        b.classList.toggle('active');
+      };
+      fil.appendChild(b);
+    });
+  })
+  .catch(err => {
+    document.getElementById('loading').textContent = 'Erreur de chargement des données : ' + err.message;
+  });
+</script>
+</body>
+</html>
